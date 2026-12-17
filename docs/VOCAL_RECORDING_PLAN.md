@@ -113,7 +113,29 @@ Suggested place: a comment on PR #7786, or the `#programming` channel on the LMM
 
 ## Windows build steps (filled in as they are verified)
 
-_To be completed after the first successful build in this session._
+Route: the same as LMMS's own CI job `msvc` in `.github/workflows/build.yml` (MSVC + vcpkg + Qt 6.8 + Ninja).
+Status: tools installed; **first build blocked by Smart App Control** (see below).
+
+1. Tools (installed 2026-12-17):
+   - Visual Studio Build Tools 2026 with the C++ workload (MSVC 14.52, Windows SDK, CMake, Ninja):
+     `winget install --id Microsoft.VisualStudio.BuildTools --override "--passive --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"`
+   - Qt 6.8.3 for MSVC (qtbase, qtsvg, qttools) in `C:\Qt`, downloaded with aqtinstall (the tool LMMS CI uses):
+     `aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 --outputdir C:\Qt --archives qtbase qtsvg qttools`
+     (aqtinstall needs Python: `winget install Python.Python.3.12 --scope user`, then `pip install aqtinstall` in a venv)
+   - vcpkg in `Documents\Code\vcpkg`: `git clone https://github.com/microsoft/vcpkg` then `bootstrap-vcpkg.bat -disableMetrics`
+2. Get the code: clone the fork, then `git submodule update --init --recursive`.
+3. Configure and build with the helper script `Documents\Code\lmms-dev.bat` (outside the repo):
+   `lmms-dev.bat configure` (first run also compiles ~41 libraries from `vcpkg.json`, 30-60 min), then
+   `lmms-dev.bat build`, then `lmms-dev.bat run`.
+   It runs `vcvars64.bat`, puts Qt on `PATH`/`CMAKE_PREFIX_PATH`, and calls
+   `cmake -S . -B build -G Ninja --toolchain <vcpkg>\scripts\buildsystems\vcpkg.cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo -DWANT_QT6=ON -DVCPKG_TARGET_TRIPLET=x64-windows -DVCPKG_HOST_TRIPLET=x64-windows`.
+
+**Blocker: Smart App Control.** On this PC Windows Smart App Control is On. It blocks running any freshly compiled,
+unsigned program: the vcpkg build of `fontconfig` failed because meson's sanity-check `.exe` was blocked
+(`[WinError 4551] An Application Control policy has blocked this file`, CodeIntegrity event 3077/3118).
+The built `lmms.exe` would be blocked the same way. Building and running your own programs needs Smart App
+Control turned off (Windows Security, App & browser control, Smart App Control settings). That is the PC
+owner's decision. On some Windows versions it cannot be turned back on without resetting Windows.
 
 ## Key files
 
