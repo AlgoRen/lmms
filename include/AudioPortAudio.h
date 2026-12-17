@@ -1,5 +1,5 @@
 /*
- * AudioPortAudio.h - device-class that performs PCM-output via PortAudio
+ * AudioPortAudio.h - device-class that performs PCM input and output via PortAudio
  *
  * Copyright (c) 2008 Csaba Hruska <csaba.hruska/at/gmail.com>
  *
@@ -34,9 +34,11 @@
 #include <QString>
 #include <QWidget>
 #include <portaudio.h>
+#include <vector>
 
 #include "AudioDevice.h"
 #include "AudioDeviceSetupWidget.h"
+#include "SampleFrame.h"
 
 namespace lmms {
 
@@ -85,8 +87,17 @@ private:
 	static int processCallback(const void* input, void* output, unsigned long frameCount,
 		const PaStreamCallbackTimeInfo* timeInfo, PaStreamCallbackFlags statusFlags, void* userData);
 
+	//! Converts interleaved input samples to stereo frames and hands them to the audio engine
+	void processInput(const float* input, unsigned long frameCount);
+
 	detail::PortAudioInitializationGuard m_initGuard;
 	PaStream* m_paStream = nullptr;
+
+	//! Number of channels of the opened input device, or 0 if no input device is open
+	int m_inputChannels = 0;
+
+	//! Preallocated scratch buffer for converted input frames, so the audio callback never allocates
+	std::vector<SampleFrame> m_inputFrames;
 };
 } // namespace lmms
 

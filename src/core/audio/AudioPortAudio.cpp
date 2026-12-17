@@ -1,5 +1,5 @@
 /*
- * AudioPortAudio.cpp - device-class that performs PCM-output via PortAudio
+ * AudioPortAudio.cpp - device-class that performs PCM input and output via PortAudio
  *
  * Copyright (c) 2008 Csaba Hruska <csaba.hruska/at/gmail.com>
  * Copyright (c) 2010 Tobias Doerffel <tobydox/at/users.sourceforge.net>
@@ -23,6 +23,7 @@
  *
  */
 
+#include <algorithm>
 #include <iostream>
 
 #include "lmmsconfig.h"
@@ -123,6 +124,9 @@ AudioPortAudio::AudioPortAudio(bool& successful, AudioEngine* engine)
 		if (deviceInfo->name == outputDeviceName && hostApiInfo->name == backend) { outputDeviceIndex = i; }
 	}
 
+	// An input device without channels cannot be opened, so treat it as "no input device"
+	if (inputDeviceChannels <= 0) { inputDeviceIndex = paNoDevice; }
+
 	const auto sampleRate = engine->baseSampleRate();
 	const auto framesPerBuffer = engine->framesPerPeriod();
 	const auto inputLatency
@@ -169,6 +173,13 @@ AudioPortAudio::AudioPortAudio(bool& successful, AudioEngine* engine)
 	successful = true;
 	setSampleRate(sampleRate);
 	setChannels(outputDeviceChannels);
+
+	if (inputParametersPtr != nullptr)
+	{
+		m_inputChannels = inputDeviceChannels;
+		m_inputFrames.resize(framesPerBuffer);
+		m_supportsCapture = true;
+	}
 }
 
 AudioPortAudio::~AudioPortAudio()
@@ -187,7 +198,7 @@ void AudioPortAudio::stopProcessingImpl()
 	Pa_StopStream(m_paStream);
 }
 
-int AudioPortAudio::processCallback(const void*, void* output, unsigned long frameCount,
+int AudioPortAudio::processCallback(const void* input, void* output, unsigned long frameCount,
 	const PaStreamCallbackTimeInfo*, PaStreamCallbackFlags, void* userData)
 {
 	const auto device = static_cast<AudioPortAudio*>(userData);
@@ -200,8 +211,40 @@ int AudioPortAudio::processCallback(const void*, void* output, unsigned long fra
 		return paComplete;
 	}
 
+	if (input != nullptr) { device->processInput(static_cast<const float*>(input), frameCount); }
+
 	device->audioEngine()->renderNextBuffer({outputBuffer, channels, frameCount});
 	return paContinue;
+}
+
+void AudioPortAudio::processInput(const float* input, unsigned long frameCount)
+{
+	if (m_inputChannels <= 0 || m_inputFrames.empty()) { return; }
+
+	const auto inputChannels = static_cast<std::size_t>(m_inputChannels);
+	auto framesLeft = static_cast<std::size_t>(frameCount);
+
+	// PortAudio normally delivers exactly the requested number of frames per callback,
+	// but process in chunks anyway so a larger callback can never overflow the scratch buffer
+	while (framesLeft > 0)
+	{
+		const auto chunk = std::min(framesLeft, m_inputFrames.size());
+
+		for (auto frame = std::size_t{0}; frame < chunk; ++frame)
+		{
+			const auto samples = input + frame * inputChannels;
+
+			// A mono input (e.g. a microphone) is sent to both sides; for more channels the first two are used
+			const auto left = samples[0];
+			const auto right = inputChannels > 1 ? samples[1] : samples[0];
+			m_inputFrames[frame] = SampleFrame{left, right};
+		}
+
+		audioEngine()->pushInputFrames(m_inputFrames.data(), static_cast<f_cnt_t>(chunk));
+
+		input += chunk * inputChannels;
+		framesLeft -= chunk;
+	}
 }
 } // namespace lmms
 
